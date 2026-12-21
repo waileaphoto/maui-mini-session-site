@@ -292,6 +292,15 @@
     return { listCents, actualCents: Number(quote.totalCents) || 0, holidayCents, demandCents };
   }
 
+  // "$349" on a calendar date, "$349.50" only when there are cents.
+  function fmtDollarsShort(cents) {
+    const d = (Number(cents) || 0) / 100;
+    return '$' + (Number.isInteger(d) ? d.toLocaleString('en-US') : d.toFixed(2));
+  }
+  function fmtDateLong(dateStr, opts) {
+    try { return new Date(`${dateStr}T12:00:00`).toLocaleDateString('en-US', opts || { weekday: 'long', month: 'long', day: 'numeric' }); }
+    catch (_) { return dateStr; }
+  }
   function fmtDollars(cents) {
     return `$${(cents / 100).toFixed(2)}`;
   }
@@ -340,8 +349,12 @@
       this.dayGrid = el('div', { class: 'wbw-day-grid' });
       this.slotsWrap = el('div', { class: 'wbw-slots' });
       this.dateError = el('div', { class: 'wbw-error' });
+      // Pricing transparency (Dec 21, 2026), as on waileaphoto.com: the dated price on each
+      // open date, the exact total beside each time, then what is being booked and paid.
+      this.dateSummary = el('div', { class: 'wbw-summary', hidden: 'hidden', 'aria-live': 'polite' });
+      this.flexHint = el('button', { type: 'button', class: 'wbw-flex-hint', hidden: 'hidden', onclick: () => this.takeFlexDate() });
       const nextBtn = el('button', { class: 'wbw-btn', onclick: () => this.goToDetails() }, ['Continue']);
-      step.append(nav, this.dayGrid, this.slotsWrap, this.dateError, nextBtn);
+      step.append(nav, this.dayGrid, this.slotsWrap, this.dateSummary, this.flexHint, this.dateError, nextBtn);
       return step;
     }
 
@@ -566,17 +579,24 @@
           class: `wbw-day${hasSlots && !isPast ? ' wbw-available' : ''}${isPast ? ' wbw-day-past' : ''}`,
           disabled: (hasSlots && !isPast) ? undefined : 'disabled',
           title: isPast ? 'This date has passed' : (hasSlots ? undefined : 'Sold out'),
+          'data-date': day.date,
           onclick: (e) => this.selectDate(day, e),
-        }, [String(dayNum)]);
+        }, (hasSlots && !isPast)
+          ? [el('span', { class: 'wbw-day-num' }, [String(dayNum)]), el('span', { class: 'wbw-day-price' }, [])]
+          : [String(dayNum)]);
         if (isPast || !hasSlots) btn.disabled = true;
         this.dayGrid.appendChild(btn);
       });
+      this.state.monthData = data;
+      if (Number(data.depositCents) > 0) ENGINE_DEPOSITS[this.state.slug] = Number(data.depositCents);
+      data.days.forEach((day) => { if (!day.past && day.slots.length) this.paintDayPrice(day); });
+      if (data.days.some((d) => !d.past && d.slots.some((sl) => sl.price))) { this.trackStep('booking_price_displayed'); this.journeyStep('price_displayed'); }
 
       if (this.state.preselect && this.state.preselect.date.startsWith(`${y}-${m}`)) {
         const requested = this.state.preselect;
         this.state.preselect = null;
         const day = data.days.find((candidate) => candidate.date === requested.date);
-        const dayButton = Array.from(this.dayGrid.querySelectorAll('.wbw-day')).find((button) => Number(button.textContent) === Number(requested.date.slice(-2)));
+        const dayButton = Array.from(this.dayGrid.querySelectorAll('.wbw-day')).find((button) => button.getAttribute('data-date') === requested.date);
         const slot = day?.slots?.find((candidate) => !requested.startTime || candidate.startTime === requested.startTime);
         if (day && dayButton && slot) this.selectDate(day, { target: dayButton }, slot.startTime);
         else this.dateError.textContent = 'That opening was just filled. Please choose another available date and time.';
@@ -590,7 +610,10 @@
       this.trackStep('booking_date_selected');
       this.journeyStep('date_selected');
       Array.from(this.dayGrid.children).forEach((c) => c.classList.remove('wbw-selected'));
-      e?.target?.classList.add('wbw-selected');
+      (this.dayGrid.querySelector(`[data-date="${day.date}"]`) || e?.target)?.classList?.add('wbw-selected');
+      this.state.selectedDay = day;
+      this.dateSummary.innerHTML = ''; this.dateSummary.hidden = true;
+      this.renderFlexHint();
       this.slotsWrap.innerHTML = '';
       day.slots.forEach((slot) => {
         const btn = el('button', {
@@ -602,10 +625,16 @@
             this.trackStep('booking_time_selected');
             this.trackStep(auto ? 'booking_time_auto_selected' : 'booking_time_manual_selected');
             this.journeyStep(auto ? 'time_auto' : 'time_manual');
+            if (slot.price) this.state.price = { listCents: slot.price.listCents, actualCents: slot.price.totalCents, holidayCents: slot.price.holidayCents, demandCents: slot.price.demandCents };
             Array.from(this.slotsWrap.children).forEach((c) => c.classList.remove('wbw-selected'));
-            e.target.classList.add('wbw-selected');
+            (e.currentTarget || e.target.closest('.wbw-slot-btn') || e.target).classList.add('wbw-selected');
+            this.renderDateSummary(slot.price ? slot.price.totalCents : null);
+            this.renderFlexHint();
           },
-        }, [`${fmtTime12(slot.startTime)} – ${fmtTime12(slot.endTime)}`]);
+        }, [
+          `${fmtTime12(slot.startTime)} – ${fmtTime12(slot.endTime)}`,
+          el('span', { class: 'wbw-slot-price', 'data-start': slot.startTime }, [slot.price ? ` · ${fmtDollarsShort(slot.price.totalCents)}` : '']),
+        ]);
         this.slotsWrap.appendChild(btn);
         if (preferredStartTime && slot.startTime === preferredStartTime) { this.autoSelectingTime = true; try { btn.click(); } finally { this.autoSelectingTime = false; } }
       });
@@ -625,6 +654,98 @@
       this.refreshQuote();
     }
 
+    dayMinCents(day) {
+      const totals = (day.slots || []).map((sl) => (sl.price ? sl.price.totalCents : null)).filter((v) => v != null);
+      return totals.length ? Math.min(...totals) : null;
+    }
+
+    paintDayPrice(day) {
+      const btn = this.dayGrid.querySelector(`[data-date="${day.date}"]`);
+      const tag = btn && btn.querySelector('.wbw-day-price');
+      if (!tag) return;
+      const totals = (day.slots || []).map((sl) => (sl.price ? sl.price.totalCents : null)).filter((v) => v != null);
+      if (!totals.length) return;
+      const min = Math.min(...totals);
+      // "From" only when the times on this date really differ in price.
+      const varies = new Set(totals).size > 1;
+      tag.textContent = '';
+      if (varies) tag.appendChild(el('span', { class: 'wbw-day-from' }, ['from']));
+      tag.appendChild(document.createTextNode(fmtDollarsShort(min)));
+      btn.setAttribute('aria-label', `${fmtDateLong(day.date)}, ${varies ? 'from ' : ''}${fmtDollarsShort(min)}`);
+    }
+
+    refreshSlotPrices() {
+      const day = this.state && this.state.selectedDay;
+      if (!day || !this.slotsWrap) return;
+      this.slotsWrap.querySelectorAll('.wbw-slot-price').forEach((tag) => {
+        const slot = day.slots.find((sl) => sl.startTime === tag.getAttribute('data-start'));
+        tag.textContent = slot && slot.price ? ` · ${fmtDollarsShort(slot.price.totalCents)}` : '';
+      });
+    }
+
+    // Session, date and Maui time, the total, what is paid today and what is left.
+    summaryNodes(totalCents, depositCents) {
+      const slot = this.state.selectedSlot;
+      const when = `${fmtDateLong(this.state.selectedDate)} · ${slot ? fmtTime12(slot.startTime) : ''} Hawaii time`;
+      const deposit = depositCents != null ? depositCents : depositCentsFor(this.state.slug);
+      const line = (label, value, cls) => el('div', { class: `wbw-summary-row${cls ? ' ' + cls : ''}` }, [el('span', {}, [label]), el('span', {}, [value])]);
+      const nodes = [
+        el('div', { class: 'wbw-summary-name' }, [this.state.name]),
+        el('div', { class: 'wbw-summary-when' }, [when]),
+      ];
+      if (totalCents != null) {
+        nodes.push(
+          line('Session total', fmtDollars(totalCents)),
+          line('Deposit due today', fmtDollars(deposit), 'wbw-summary-due'),
+          line('Remaining balance', fmtDollars(Math.max(0, totalCents - deposit))),
+          el('div', { class: 'wbw-summary-note' }, [`Balance due at the end of your session on ${fmtDateLong(this.state.selectedDate, { month: 'long', day: 'numeric' })}.`])
+        );
+      }
+      return nodes;
+    }
+
+    renderDateSummary(totalCents) {
+      if (!this.dateSummary || !this.state.selectedSlot) return;
+      this.dateSummary.replaceChildren(...this.summaryNodes(totalCents));
+      this.dateSummary.hidden = false;
+    }
+
+    // "Flexible dates? Save $100 on December 22." Only when an open date within three days
+    // is genuinely cheaper than the one chosen, using the prices on this calendar.
+    renderFlexHint() {
+      const hint = this.flexHint;
+      if (!hint) return;
+      hint.hidden = true;
+      this.state.flexDate = null;
+      const data = this.state.monthData;
+      const sel = this.state.selectedDay;
+      if (!data || !sel) return;
+      const chosen = this.state.selectedSlot && this.state.selectedSlot.price ? this.state.selectedSlot.price.totalCents : this.dayMinCents(sel);
+      if (chosen == null) return;
+      const dayNumber = (d) => Date.parse(`${d}T12:00:00Z`) / 86400000;
+      let best = null;
+      (data.days || []).forEach((day) => {
+        if (day.past || !day.slots.length || day.date === sel.date) return;
+        const gap = Math.abs(dayNumber(day.date) - dayNumber(sel.date));
+        const min = this.dayMinCents(day);
+        if (gap > 3 || min == null || min >= chosen) return;
+        const saving = chosen - min;
+        if (!best || saving > best.saving || (saving === best.saving && gap < best.gap)) best = { day, saving, gap };
+      });
+      if (!best || best.saving < 1000) return;
+      this.state.flexDate = best.day;
+      hint.textContent = `Flexible dates? Save ${fmtDollarsShort(best.saving)} on ${fmtDateLong(best.day.date, { month: 'long', day: 'numeric' })}.`;
+      hint.hidden = false;
+      this.trackStep('booking_flex_date_shown');
+    }
+
+    takeFlexDate() {
+      const day = this.state && this.state.flexDate;
+      if (!day) return;
+      this.trackStep('booking_flex_date_chosen');
+      this.selectDate(day, null);
+    }
+
     selectedAddonSlugs() {
       return Object.entries(this.addonInputs).filter(([, input]) => input.checked).map(([slug]) => slug);
     }
@@ -636,6 +757,9 @@
         quote = await api('POST', '/api/quote', {
           sessionType: this.state.slug,
           date: this.state.selectedDate,
+          // The chosen time is sent so the quote includes that slot's demand tier, exactly
+          // as the booking will. Without it this box could show less than is charged.
+          startTime: this.state.selectedSlot ? this.state.selectedSlot.startTime : null,
           partySize,
           addonSlugs: this.selectedAddonSlugs(),
         });
@@ -647,16 +771,31 @@
       if (Number(quote.depositCents) > 0) ENGINE_DEPOSITS[this.state.slug] = Number(quote.depositCents);
       // On this form the dated price first appears here, in the quote box.
       if (partySize <= 2 && this.selectedAddonSlugs().length === 0) this.state.price = priceParts(quote);
-      if (this.state.price) { this.trackStep('booking_price_displayed'); this.journeyStep('price_displayed'); }
+      const parts = priceParts(quote);
+      const isChoice = (a) => /group size/i.test(a.label || '');
+      const isHoliday = (a) => /holiday/i.test(a.label || '');
+      const dateAdjustments = quote.adjustments.filter((a) => !isChoice(a));
+      const sessionPriceCents = quote.basePriceCents + dateAdjustments.reduce((t, a) => t + (a.amountCents || 0), 0);
+      const depositCents = depositCentsFor(this.state.slug);
       this.quoteBox.innerHTML = '';
-      this.quoteBox.appendChild(row('Base price', fmtDollars(quote.basePriceCents)));
-      quote.adjustments.forEach((a) => this.quoteBox.appendChild(row(a.label, fmtDollars(a.amountCents))));
+      // One inclusive session price; the parts are in the breakdown, and the
+      // demand-adjusted figure is never called the base price.
+      this.quoteBox.appendChild(row('Session price', fmtDollars(sessionPriceCents)));
+      const breakdown = el('details', { class: 'wbw-breakdown' }, [
+        el('summary', {}, ['Price breakdown']),
+        row('Listed session price', fmtDollars(parts.listCents)),
+      ]);
+      dateAdjustments.forEach((a) => breakdown.appendChild(row(isHoliday(a) ? 'Holiday dates (December 20–31)' : a.label, fmtDollars(a.amountCents))));
+      if (parts.demandCents > 0) breakdown.appendChild(row('High-demand time (limited availability)', fmtDollars(parts.demandCents)));
+      this.quoteBox.appendChild(breakdown);
+      quote.adjustments.filter(isChoice).forEach((a) => this.quoteBox.appendChild(row(a.label, fmtDollars(a.amountCents))));
       quote.addons.forEach((a) => this.quoteBox.appendChild(row(a.label, fmtDollars(a.amountCents))));
-      this.quoteBox.appendChild(row('Total', quote.totalFormatted));
+      this.quoteBox.appendChild(row('Total', quote.totalFormatted, true));
       this.quoteBox.appendChild(el('div', { class: 'wbw-due-today' }, [
         el('div', { class: 'wbw-due-today-label' }, ['Due Today:']),
-        el('div', { class: 'wbw-due-today-amount' }, [fmtDollars(depositCentsFor(this.state.slug))]),
+        el('div', { class: 'wbw-due-today-amount' }, [fmtDollars(depositCents)]),
       ]));
+      this.quoteBox.appendChild(row('Remaining balance, due at the end of your session', fmtDollars(Math.max(0, quote.totalCents - depositCents))));
       this.quoteBox.appendChild(el('div', { class: 'wbw-quote-note' }, ['Balance due at end of session in Cash or Zelle only. If using Credit Card or Venmo a $30 fee will be added.']));
 
       function row(label, value, isTotal) {
@@ -743,10 +882,8 @@
         }
 
         this.paymentSummary.innerHTML = '';
-        this.paymentSummary.appendChild(el('div', { class: 'wbw-quote-row wbw-total' }, [
-          el('span', {}, [`${this.state.name} — ${this.state.selectedDate} ${fmtTime12(this.state.selectedSlot.startTime)}`]),
-          el('span', {}, [fmtDollars(result.booking.total_price_cents)]),
-        ]));
+        this.paymentSummary.classList.add('wbw-summary');
+        this.paymentSummary.replaceChildren(...this.summaryNodes(result.booking.total_price_cents, result.booking.deposit_cents));
         this.payBtn.textContent = `Pay ${fmtDollars(result.booking.deposit_cents)} Deposit`;
 
         this.showStep('payment');
