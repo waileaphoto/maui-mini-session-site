@@ -210,6 +210,13 @@
     // standard match) so real booking activity actually reaches ad optimization.
     window.waileaTrack = function (eventName, params) {
           params = params || {};
+          // Google Analytics (Dec 21, 2026). Until now this bridge fed only the Meta Pixel,
+          // so GA4 for this site never recorded a single booking step or purchase and the
+          // weekly report saw none of the bookings made here. Same event names and
+          // parameters as waileaphoto.com. Consent mode still decides what GA4 keeps.
+          try { gtag('event', eventName, params); } catch (_) { /* never block a booking */ }
+          // Form-step diagnostics are for GA4 only; the Pixel keeps its four booking events.
+          if (/^booking_(?!start$|abandoned$)/.test(eventName) || eventName === 'add_payment_info') return;
           const currency = params.currency || 'USD';
           switch (eventName) {
             case 'booking_start':

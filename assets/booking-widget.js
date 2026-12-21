@@ -234,6 +234,61 @@
     return node;
   }
 
+  // --- Booking journey (Dec 21, 2026) -------------------------------------------------
+  // One random id per opening of this form, so the weekly report can follow real
+  // sequences (saw the calendar > saw a dated price > ... > paid) instead of comparing
+  // unrelated event totals. Carries no name, email, phone or anything typed.
+  function newJourneyId() {
+    try {
+      const a = new Uint8Array(10); crypto.getRandomValues(a);
+      return Array.from(a, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 20);
+    } catch (_) { return (Date.now().toString(36) + Math.random().toString(36).slice(2)).padEnd(16, '0').slice(0, 20); }
+  }
+  function deviceClass() {
+    try {
+      if (window.matchMedia && window.matchMedia('(max-width: 820px)').matches) return 'mobile';
+      return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'mobile' : 'desktop';
+    } catch (_) { return 'desktop'; }
+  }
+  // "source / medium" for this visitor's first tagged visit, in the same spirit as the
+  // revenue report's traffic source. Labels only; never a click id or a full URL.
+  function journeySource() {
+    try {
+      const a = captureAttribution();
+      const clean = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9._-]/g, '-').slice(0, 24);
+      if (!a) return 'direct / untagged';
+      if (a.utm_source) return `${clean(a.utm_source)} / ${clean(a.utm_medium || 'tagged')}`;
+      const f = a.first || {};
+      if (f.gclid || f.gbraid || f.wbraid) return 'google / cpc';
+      if (f.fbclid) return 'meta / click';
+      if (f.msclkid) return 'bing / cpc';
+      const host = clean(a.landing_referrer || f.referrer || '');
+      if (!host) return 'direct / untagged';
+      if (/google\./.test(host)) return 'google / organic';
+      if (/bing\./.test(host)) return 'bing / organic';
+      if (/facebook|instagram/.test(host)) return 'meta / social';
+      return `${host} / referral`;
+    } catch (_) { return 'direct / untagged'; }
+  }
+  function priceIncreaseBucket(increaseCents) {
+    const d = Math.round((increaseCents || 0) / 100);
+    if (d <= 0) return '$0';
+    if (d <= 50) return '$1-$50';
+    if (d <= 100) return '$51-$100';
+    if (d <= 150) return '$101-$150';
+    return 'Above $150';
+  }
+  // The parts of a quote that depend on the date. Works with the engine before and after
+  // it reports listPriceCents / holidayFeeCents itself.
+  function priceParts(quote) {
+    const demandCents = Number(quote.demandTierCents) || 0;
+    const holidayCents = quote.holidayFeeCents != null
+      ? Number(quote.holidayFeeCents) || 0
+      : (quote.adjustments || []).filter((a) => /holiday/i.test(a.label || '')).reduce((t, a) => t + (a.amountCents || 0), 0);
+    const listCents = quote.listPriceCents != null ? Number(quote.listPriceCents) : (Number(quote.basePriceCents) || 0) - demandCents;
+    return { listCents, actualCents: Number(quote.totalCents) || 0, holidayCents, demandCents };
+  }
+
   function fmtDollars(cents) {
     return `$${(cents / 100).toFixed(2)}`;
   }
@@ -428,8 +483,9 @@
       this.showStep('date');
       this.dateError.textContent = '';
       this.overlay.hidden = false;
+      this.state.journey = { id: newJourneyId(), device: deviceClass(), source: journeySource() };
       if (typeof window.waileaTrack === 'function') {
-        window.waileaTrack('booking_start', { booking_system: 'wailea', session_type: slug });
+        window.waileaTrack('booking_start', { booking_system: 'wailea', session_type: slug, site: location.hostname, device_class: this.state.journey.device, journey_id: this.state.journey.id });
       }
       this.loadMonth();
     }
@@ -495,6 +551,7 @@
         return;
       }
 
+      if (data.days.some((d) => !d.past && d.slots.length > 0)) { this.trackStep('booking_calendar_view'); this.journeyStep('calendar_view'); }
       const firstDay = new Date(y, this.state.month.getMonth(), 1).getDay();
       for (let i = 0; i < firstDay; i++) this.dayGrid.appendChild(el('div', { class: 'wbw-day-empty' }));
 
@@ -526,6 +583,9 @@
     selectDate(day, e, preferredStartTime = null) {
       this.state.selectedDate = day.date;
       this.state.selectedSlot = null;
+      this.state.price = null;
+      this.trackStep('booking_date_selected');
+      this.journeyStep('date_selected');
       Array.from(this.dayGrid.children).forEach((c) => c.classList.remove('wbw-selected'));
       e?.target?.classList.add('wbw-selected');
       this.slotsWrap.innerHTML = '';
@@ -534,21 +594,31 @@
           class: 'wbw-slot-btn',
           onclick: (e) => {
             this.state.selectedSlot = slot;
+            const auto = this.autoSelectingTime === true;
+            this.state.timeSelection = auto ? 'auto' : 'manual';
+            this.trackStep('booking_time_selected');
+            this.trackStep(auto ? 'booking_time_auto_selected' : 'booking_time_manual_selected');
+            this.journeyStep(auto ? 'time_auto' : 'time_manual');
             Array.from(this.slotsWrap.children).forEach((c) => c.classList.remove('wbw-selected'));
             e.target.classList.add('wbw-selected');
           },
         }, [`${fmtTime12(slot.startTime)} – ${fmtTime12(slot.endTime)}`]);
         this.slotsWrap.appendChild(btn);
-        if (preferredStartTime && slot.startTime === preferredStartTime) btn.click();
+        if (preferredStartTime && slot.startTime === preferredStartTime) { this.autoSelectingTime = true; try { btn.click(); } finally { this.autoSelectingTime = false; } }
       });
     }
 
     goToDetails() {
+      this.trackStep('booking_continue_click');
+      this.journeyStep('continue_click');
       if (!this.state.selectedDate || !this.state.selectedSlot) {
         this.dateError.textContent = 'Please pick a date and time first.';
+        this.trackStep('booking_form_blocked', { reason: 'no_date_time' }, 'blocked:no_date_time');
         return;
       }
       this.showStep('details');
+      this.trackStep('booking_details_view');
+      this.journeyStep('details_view');
       this.refreshQuote();
     }
 
@@ -571,6 +641,9 @@
         return;
       }
       this.state.lastQuote = quote;
+      // On this form the dated price first appears here, in the quote box.
+      if (partySize <= 2 && this.selectedAddonSlugs().length === 0) this.state.price = priceParts(quote);
+      if (this.state.price) { this.trackStep('booking_price_displayed'); this.journeyStep('price_displayed'); }
       this.quoteBox.innerHTML = '';
       this.quoteBox.appendChild(row('Base price', fmtDollars(quote.basePriceCents)));
       quote.adjustments.forEach((a) => this.quoteBox.appendChild(row(a.label, fmtDollars(a.amountCents))));
@@ -597,6 +670,7 @@
       const flag = (target) => { try { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); target.style.outline = '2px solid #b4442c'; target.style.outlineOffset = '4px'; setTimeout(() => { target.style.outline = ''; }, 6000); } catch (_) { /* never block a booking over a highlight */ } };
       if (!this.nameInput.value || !this.emailInput.value) {
         this.detailsError.textContent = 'Name and email are required.';
+        this.trackStep('booking_form_blocked', { reason: 'name_email' }, 'blocked:name_email');
         flag(!this.nameInput.value ? this.nameInput : this.emailInput);
         return;
       }
@@ -604,6 +678,7 @@
       const suspicion = emailSuspicion(emailValue);
       if (suspicion && suspicion.hard) {
         this.detailsError.textContent = 'Please check your email address.';
+        this.trackStep('booking_form_blocked', { reason: 'email_format' }, 'blocked:email_format');
         flag(this.emailInput);
         return;
       }
@@ -613,10 +688,12 @@
           ? `Did you mean ${suspicion.suggestion}? If ${emailValue} is correct, press Continue again.`
           : `Please double-check your email: ${emailValue}. If it is correct, press Continue again.`;
         flag(this.emailInput);
+        this.trackStep('booking_form_blocked', { reason: 'email_confirm' }, 'blocked:email_confirm');
         return;
       }
       if (!this.policyCheckbox.checked) {
         this.detailsError.textContent = 'Please agree to the session policies to continue.';
+        this.trackStep('booking_form_blocked', { reason: 'policies' }, 'blocked:policies');
         flag(this.policyRow);
         return;
       }
@@ -649,8 +726,10 @@
         this.state.depositCents = result.booking.deposit_cents;
         this.startHoldCountdown(result.holdExpiresAt, result.resumed === true);
 
+        this.journeyStep('checkout_start', { bookingReference: this.state.bookingReference });
         if (typeof window.waileaTrack === 'function') {
           window.waileaTrack('begin_checkout', {
+            ...this.journeyParams(),
             currency: 'USD',
             value: result.booking.total_price_cents / 100,
             booking_system: 'wailea',
@@ -739,6 +818,65 @@
     // for a consistent funnel. Only fires once per completed Stripe payment
     // (called from showSuccess, which itself only runs after
     // stripe.confirmPayment resolves without an error).
+    // Funnel-step events, at most once per opening of the form (per dedupeKey). Never
+    // sends anything the client typed.
+    trackStep(eventName, extra, dedupeKey, repeatable) {
+      try {
+        if (!this.state) return;
+        if (!repeatable) {
+          const key = dedupeKey || eventName;
+          this.state.stepsTracked = this.state.stepsTracked || {};
+          if (this.state.stepsTracked[key]) return;
+          this.state.stepsTracked[key] = true;
+        }
+        if (eventName === 'booking_form_blocked') this.journeyStep('validation_failed', { detail: (extra && extra.reason) || 'unknown' });
+        if (typeof window.waileaTrack !== 'function') return;
+        window.waileaTrack(eventName, Object.assign({ booking_system: 'wailea', session_type: this.state.slug }, this.journeyParams(), extra || {}));
+      } catch (_) { /* analytics must never get in the way of a booking */ }
+    }
+
+    // Non-personal context added to every funnel event: which site, phone or desktop, how
+    // the time was chosen, and the advertised price against the price actually shown.
+    journeyParams() {
+      const j = (this.state && this.state.journey) || {};
+      const out = { site: location.hostname, device_class: j.device, journey_id: j.id };
+      if (this.state && this.state.timeSelection) out.time_selection = this.state.timeSelection;
+      const p = this.state && this.state.price;
+      if (p) {
+        out.list_price = p.listCents / 100;
+        out.actual_price = p.actualCents / 100;
+        out.price_increase = (p.actualCents - p.listCents) / 100;
+        out.price_increase_bucket = priceIncreaseBucket(p.actualCents - p.listCents);
+        out.holiday_adjustment = p.holidayCents / 100;
+        out.demand_adjustment = p.demandCents / 100;
+      }
+      return out;
+    }
+
+    // Posts one step of this journey to the booking engine, which is what the weekly
+    // report reads for sequential conversion. Best-effort and silent: a failure here must
+    // never be visible to someone booking.
+    journeyStep(step, extra) {
+      try {
+        const j = this.state && this.state.journey;
+        if (!j) return;
+        j.sent = j.sent || {};
+        const key = step + ':' + ((extra && (extra.detail || extra.bookingReference)) || '');
+        if (j.sent[key]) return;
+        j.sent[key] = true;
+        const p = this.state.price || {};
+        fetch(API_BASE + '/api/funnel', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({
+            journeyId: j.id, step, site: location.hostname, sessionType: this.state.slug, device: j.device, source: j.source,
+            listCents: p.listCents, actualCents: p.actualCents, holidayCents: p.holidayCents, demandCents: p.demandCents,
+          }, extra || {})),
+        }).catch(() => {});
+      } catch (_) { /* never in the way of a booking */ }
+    }
+
     trackPurchase(paymentIntent) {
       if (typeof window.waileaTrack !== 'function') return;
       if (!paymentIntent || (paymentIntent.status !== 'succeeded' && paymentIntent.status !== 'processing')) return;
@@ -750,6 +888,7 @@
         currency: 'USD',
         booking_system: 'wailea',
         session_type: this.state.slug,
+        ...this.journeyParams(),
         items: [{
           item_id: this.state.slug,
           item_name: this.state.name,
@@ -757,6 +896,7 @@
           quantity: 1,
         }],
       });
+      this.journeyStep('deposit_paid', { bookingReference: this.state.bookingReference });
     }
 
     // Fires a GA4 "booking_abandoned" event for a booking that was created on the
