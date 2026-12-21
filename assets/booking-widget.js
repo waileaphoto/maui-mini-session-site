@@ -37,11 +37,14 @@
     "Staying in Kaanapali, Lahaina, or Kapalua? Plan to leave about 2 hours early.",
   ];
 
-  const DEFAULT_DEPOSIT_CENTS = 4900;
-  // Keep in sync with DEPOSIT_CENTS_BY_SLUG in booking-engine/src/routes/bookings.js.
-  const DEPOSIT_CENTS_BY_SLUG = { 'mini-morning': 1000, 'mini-sunset': 1000, 'road-to-hana': 1000 };
+  // The deposit shown comes from the booking engine's quote (Dec 21, 2026). This table was
+  // stale: the form said "Due Today: $10.00" while the engine charged $20. It is now only
+  // the fallback for the moment before a quote arrives, and matches the engine.
+  const DEFAULT_DEPOSIT_CENTS = 5000;
+  const DEPOSIT_CENTS_BY_SLUG = { 'mini-morning': 2000, 'mini-sunset': 2000, 'road-to-hana': 2000 };
+  const ENGINE_DEPOSITS = {};
   function depositCentsFor(slug) {
-    return DEPOSIT_CENTS_BY_SLUG[slug] ?? DEFAULT_DEPOSIT_CENTS;
+    return ENGINE_DEPOSITS[slug] ?? DEPOSIT_CENTS_BY_SLUG[slug] ?? DEFAULT_DEPOSIT_CENTS;
   }
 
   let stripePromise = null;
@@ -641,6 +644,7 @@
         return;
       }
       this.state.lastQuote = quote;
+      if (Number(quote.depositCents) > 0) ENGINE_DEPOSITS[this.state.slug] = Number(quote.depositCents);
       // On this form the dated price first appears here, in the quote box.
       if (partySize <= 2 && this.selectedAddonSlugs().length === 0) this.state.price = priceParts(quote);
       if (this.state.price) { this.trackStep('booking_price_displayed'); this.journeyStep('price_displayed'); }
