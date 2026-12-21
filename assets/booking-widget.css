@@ -121,3 +121,44 @@
   .wbw-overlay { padding: 10px; }
   .wbw-modal { padding: 26px 18px 20px; max-height: 94vh; max-height: 94dvh; }
 }
+
+/* Dec 21, 2026 — pricing transparency: dated price on the calendar, exact total beside
+   each time, a booking summary, and one inclusive price with a breakdown. */
+.wbw-day { flex-direction: column; gap: 2px; padding: 2px 0; min-width: 0; }
+.wbw-day-num { font: inherit; line-height: 1; }
+.wbw-day-price {
+  display: flex; flex-direction: column; align-items: center; min-height: 10px;
+  font: 500 10px/1 'Inter', sans-serif; letter-spacing: 0; color: #555; white-space: nowrap;
+}
+.wbw-day-from { font: 400 7.5px/1 'Inter', sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #999; margin-bottom: 1px; }
+.wbw-day.wbw-selected .wbw-day-price, .wbw-day.wbw-selected .wbw-day-from { color: #fff; }
+.wbw-slot-price { font-weight: 600; pointer-events: none; }
+.wbw-day-num, .wbw-day-price { pointer-events: none; }
+
+.wbw-summary { border: 1px solid #ece7df; background: #faf8f4; border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 5px; }
+.wbw-summary[hidden] { display: none; }
+.wbw-summary-name { font: 500 19px/1.2 'Cormorant Garamond', serif; color: #171716; }
+.wbw-summary-when { font: 400 13px/1.4 'Inter', sans-serif; color: #555; margin-bottom: 4px; }
+.wbw-summary-row { display: flex; justify-content: space-between; gap: 12px; font: 400 13px/1.4 'Inter', sans-serif; color: #333; }
+.wbw-summary-row.wbw-summary-due { font-weight: 700; color: #b1443a; }
+.wbw-summary-note { font: 400 11.5px/1.4 'Inter', sans-serif; color: #777; }
+.wbw-summary-compact { padding: 12px 14px; }
+.wbw-summary-compact .wbw-summary-when { margin-bottom: 0; }
+.wbw-quote.wbw-summary { border-top: 1px solid #ece7df; padding-top: 14px; }
+
+.wbw-breakdown { border-left: 2px solid #ece7df; padding-left: 10px; margin: 0 0 2px; }
+.wbw-breakdown summary { font: 500 12px/1.6 'Inter', sans-serif; color: #b1443a; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.wbw-breakdown .wbw-quote-row { font-size: 12.5px; color: #666; }
+
+.wbw-flex-hint {
+  background: none; border: 0; padding: 2px 0; text-align: left; cursor: pointer;
+  font: 500 13px/1.4 'Inter', sans-serif; color: #5a7a52; text-decoration: underline; text-underline-offset: 3px;
+}
+.wbw-flex-hint[hidden] { display: none; }
+
+
+/* On the session card, above the price and booking link. Takes the card's own type. */
+.session-copy p.wbw-deposit-line, p.wbw-deposit-line { margin: 22px 0 0; font-size: .8rem; line-height: 1.5; opacity: .75; }
+/* "From $299" stays on one line beside the booking link. */
+.session-bottom strong { white-space: nowrap; }
+@media (max-width: 680px) { .session-bottom strong { font-size: 1.7rem; } }
