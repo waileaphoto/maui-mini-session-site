@@ -1082,7 +1082,27 @@
     if (widget.state) widget.trackAbandoned('left_page');
   });
 
+  // "Reserve with $20 today" on each session card, before the calendar is opened. The
+  // amount is the booking engine's deposit for that session, fetched once per page.
+  async function annotateDeposits() {
+    const buttons = Array.from(document.querySelectorAll('.session-bottom [data-book-session]'));
+    if (!buttons.length) return;
+    try {
+      const data = await api('GET', '/api/session-prices');
+      (data.sessions || []).forEach((sess) => { if (Number(sess.depositCents) > 0) ENGINE_DEPOSITS[sess.slug] = Number(sess.depositCents); });
+    } catch (_) { /* the fallback table applies */ }
+    buttons.forEach((btn) => {
+      const slug = btn.getAttribute('data-book-session');
+      const holder = btn.closest('.session-bottom');
+      if (!slug || !holder || holder.parentElement.querySelector(`.wbw-deposit-line[data-for="${slug}"]`)) return;
+      holder.parentElement.insertBefore(el('p', { class: 'wbw-deposit-line', 'data-for': slug }, [
+        `Reserve your date with ${fmtDollarsShort(depositCentsFor(slug))} today. The balance is paid at the end of your session.`,
+      ]), holder);
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
+    try { annotateDeposits(); } catch (_) { /* never in the way of booking */ }
     document.querySelectorAll('[data-book-session]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
