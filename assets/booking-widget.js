@@ -200,6 +200,28 @@
   }
   captureAttribution();
 
+  // Email sanity check that never locks a real address out (Dec 21, 2026). An address that
+  // looks mistyped gets one "is this right?" prompt; pressing Continue again with the same
+  // address accepts it, so unusual but valid addresses always get through.
+  const EMAIL_TYPO_DOMAINS = {
+    'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmal.com': 'gmail.com', 'gnail.com': 'gmail.com',
+    'gmail.con': 'gmail.com', 'gmail.co': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmail.comm': 'gmail.com',
+    'hotmial.com': 'hotmail.com', 'hotmai.com': 'hotmail.com', 'hotmail.con': 'hotmail.com',
+    'yaho.com': 'yahoo.com', 'yahooo.com': 'yahoo.com', 'yahoo.con': 'yahoo.com',
+    'outlok.com': 'outlook.com', 'outlook.con': 'outlook.com',
+    'icloud.con': 'icloud.com', 'icloud.co': 'icloud.com', 'iclould.com': 'icloud.com', 'icoud.com': 'icloud.com',
+  };
+  function emailSuspicion(raw) {
+    const email = String(raw || '').trim();
+    const at = email.lastIndexOf('@');
+    if (at < 1 || at === email.length - 1) return { hard: true };
+    const domain = email.slice(at + 1).toLowerCase();
+    const fix = EMAIL_TYPO_DOMAINS[domain];
+    if (fix) return { suggestion: email.slice(0, at + 1) + fix };
+    if (!/^[^@\s]+@[^@\s.]+\.[^@\s]+$/.test(email)) return { odd: true };
+    return null;
+  }
+
   function el(tag, attrs, children) {
     const node = document.createElement(tag);
     if (attrs) for (const [k, v] of Object.entries(attrs)) {
@@ -578,8 +600,18 @@
         flag(!this.nameInput.value ? this.nameInput : this.emailInput);
         return;
       }
-      if (!/^[^@\s]+@[^@\s.]+\.[^@\s]+$/.test(String(this.emailInput.value).trim())) {
+      const emailValue = String(this.emailInput.value).trim();
+      const suspicion = emailSuspicion(emailValue);
+      if (suspicion && suspicion.hard) {
         this.detailsError.textContent = 'Please check your email address.';
+        flag(this.emailInput);
+        return;
+      }
+      if (suspicion && this.state.emailConfirmedAs !== emailValue) {
+        this.state.emailConfirmedAs = emailValue;
+        this.detailsError.textContent = suspicion.suggestion
+          ? `Did you mean ${suspicion.suggestion}? If ${emailValue} is correct, press Continue again.`
+          : `Please double-check your email: ${emailValue}. If it is correct, press Continue again.`;
         flag(this.emailInput);
         return;
       }
