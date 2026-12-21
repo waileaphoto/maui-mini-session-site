@@ -283,9 +283,9 @@
         addonsWrap.appendChild(addonRow);
       });
 
-      this.nameInput = el('input', { type: 'text', placeholder: 'Full name' });
-      this.emailInput = el('input', { type: 'email', placeholder: 'you@example.com' });
-      this.phoneInput = el('input', { type: 'tel', placeholder: '(808) 555-1234' });
+      this.nameInput = el('input', { type: 'text', name: 'name', autocomplete: 'name', autocapitalize: 'words', placeholder: 'Full name' });
+      this.emailInput = el('input', { type: 'email', name: 'email', autocomplete: 'email', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', inputmode: 'email', placeholder: 'you@example.com' });
+      this.phoneInput = el('input', { type: 'tel', name: 'tel', autocomplete: 'tel', inputmode: 'tel', placeholder: '(808) 555-1234' });
       // Defaults checked — this is a day-of logistics reminder (location, map link), not
       // marketing, but it's still opt-in and easy to uncheck for anyone who'd rather not.
       this.smsOptInCheckbox = el('input', { type: 'checkbox', checked: true });
@@ -319,8 +319,13 @@
         el('div', { class: 'wbw-field' }, [el('label', {}, ['Name']), this.nameInput]),
         el('div', { class: 'wbw-field' }, [el('label', {}, ['Email']), this.emailInput]),
         el('div', { class: 'wbw-field' }, [el('label', {}, ['Phone']), this.phoneInput]),
+        // Price sits right under the contact fields (Dec 21, 2026) instead of below the
+        // policies, so nobody has to scroll the whole form to see what they are paying.
+        this.quoteBox,
         el('label', { class: 'wbw-policy-agree' }, [this.smsOptInCheckbox, ' Text me a reminder with directions a few hours before my session.']),
-        el('div', { class: 'wbw-field' }, [el('label', {}, ['How did you hear about us?']), this.hearAboutInput]),
+        // "How did you hear about us?" left this form (Dec 21, 2026), matching
+        // waileaphoto.com: it was a required field blocking Continue, and the visit
+        // source is already captured automatically.
         el('div', { class: 'wbw-field' }, [el('label', {}, ['What are you celebrating?']), this.celebratingInput]),
         el('div', { class: 'wbw-field' }, [el('label', {}, ['NOTES / SPECIAL REQUESTS']), this.specialRequestsInput]),
         el('label', { class: 'wbw-policy-agree' }, [
@@ -330,10 +335,10 @@
         el('div', { class: 'wbw-field' }, [
           el('label', {}, ['Session Policies']),
           this.policyBox,
-          el('label', { class: 'wbw-policy-agree' }, [this.policyCheckbox, ' I have read and agree to the session policies above.']),
-          this.textConfirmRow,
+          // One tick instead of two, as on waileaphoto.com. The text-reply commitment is
+          // still stated in full and still recorded as acknowledged.
+          this.policyRow = el('label', { class: 'wbw-policy-agree' }, [this.policyCheckbox, ' I agree to the session policies above. One of our team will be assigned to you, and your photographer will text you to confirm in case of any last-minute changes. Please have your phone charged and respond to their text — otherwise the photographer will assume you are a no-show.']),
         ]),
-        this.quoteBox,
         this.detailsError,
         el('div', { style: 'display:flex;gap:10px;' }, [
           el('button', { class: 'wbw-btn wbw-btn-secondary', onclick: () => this.showStep('date') }, ['Back']),
@@ -565,20 +570,22 @@
 
     async goToPayment(event) {
       this.detailsError.textContent = '';
+      // Scroll to and outline whatever is missing: the error line sits at the bottom of a
+      // long form and was off-screen on a phone, so a blocked Continue looked like a dead button.
+      const flag = (target) => { try { target.scrollIntoView({ behavior: 'smooth', block: 'center' }); target.style.outline = '2px solid #b4442c'; target.style.outlineOffset = '4px'; setTimeout(() => { target.style.outline = ''; }, 6000); } catch (_) { /* never block a booking over a highlight */ } };
       if (!this.nameInput.value || !this.emailInput.value) {
         this.detailsError.textContent = 'Name and email are required.';
+        flag(!this.nameInput.value ? this.nameInput : this.emailInput);
         return;
       }
-      if (!this.hearAboutInput.value) {
-        this.detailsError.textContent = 'Please let us know how you heard about us.';
+      if (!/^[^@\s]+@[^@\s.]+\.[^@\s]+$/.test(String(this.emailInput.value).trim())) {
+        this.detailsError.textContent = 'Please check your email address.';
+        flag(this.emailInput);
         return;
       }
       if (!this.policyCheckbox.checked) {
         this.detailsError.textContent = 'Please agree to the session policies to continue.';
-        return;
-      }
-      if (!this.textConfirmCheckbox.checked) {
-        this.detailsError.textContent = "Please confirm you'll respond to your photographer's text to continue.";
+        flag(this.policyRow);
         return;
       }
       const btn = event?.target;
@@ -594,8 +601,8 @@
           client: { name: this.nameInput.value, email: this.emailInput.value, phone: this.phoneInput.value, smsOptIn: this.smsOptInCheckbox.checked },
           questionnaire: {
             agreedToPolicies: this.policyCheckbox.checked,
-            acknowledgedTextConfirmation: this.textConfirmCheckbox.checked,
-            hearAboutUs: this.hearAboutInput.value,
+            acknowledgedTextConfirmation: this.policyCheckbox.checked,
+            hearAboutUs: this.hearAboutInput.value || undefined,
             celebrating: this.celebratingInput.value || undefined,
             specialRequests: this.specialRequestsInput.value || undefined,
             floristContactRequested: this.floristContactCheckbox.checked,

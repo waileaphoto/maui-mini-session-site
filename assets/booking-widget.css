@@ -110,3 +110,14 @@
   border-radius: 50%; animation: wbw-spin 0.7s linear infinite; margin-right: 8px; vertical-align: -2px;
 }
 @keyframes wbw-spin { to { transform: rotate(360deg); } }
+
+/* Dec 21, 2026 — phone fixes. 16px inputs stop iOS Safari zooming the page on focus;
+   dvh keeps the Continue button above Safari's toolbar. */
+.wbw-field input[type="text"], .wbw-field input[type="email"], .wbw-field input[type="tel"], .wbw-field input[type="number"],
+.wbw-field select, .wbw-field textarea { font-size: 16px; }
+.wbw-modal { max-height: 90dvh; }
+.wbw-policy-agree input[type="checkbox"], .wbw-addon input[type="checkbox"] { width: 20px; height: 20px; flex-shrink: 0; }
+@media (max-width: 520px) {
+  .wbw-overlay { padding: 10px; }
+  .wbw-modal { padding: 26px 18px 20px; max-height: 94vh; max-height: 94dvh; }
+}
