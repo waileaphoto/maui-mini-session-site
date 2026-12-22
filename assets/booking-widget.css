@@ -162,3 +162,7 @@
 /* "From $299" stays on one line beside the booking link. */
 .session-bottom strong { white-space: nowrap; }
 @media (max-width: 680px) { .session-bottom strong { font-size: 1.7rem; } }
+
+/* Calendar loading and outage message, across the full width of the day grid. */
+.wbw-calendar-status { grid-column: 1 / -1; padding: 28px 12px; text-align: center; font: 400 14px/1.6 'Inter', sans-serif; color: #555; }
+.wbw-calendar-retry { display: block; margin: 14px auto; }
