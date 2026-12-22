@@ -71,6 +71,38 @@
     if (!res.ok) throw new Error(json.error || 'Request failed');
     return json;
   }
+  // A booking-server update takes the calendar offline for up to about a minute. Rather
+  // than show an error straight away, keep asking quietly for RETRY_WINDOW_MS. Only
+  // outages are retried (no connection, a timeout, a 5xx or a non-JSON gateway page): a
+  // 4xx is a real answer and is reported at once. stillWanted() ends the loop as soon as
+  // the visitor moves to another month or closes the form.
+  const RETRY_WINDOW_MS = 60000;
+  async function fetchAvailabilityPatiently(slug, year, monthNum, stillWanted) {
+    const path = `/api/availability?sessionType=${slug}&month=${year}-${String(monthNum).padStart(2, '0')}`;
+    const deadline = Date.now() + RETRY_WINDOW_MS;
+    let wait = 1000;
+    for (;;) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), Math.max(1000, Math.min(20000, deadline - Date.now())));
+      try {
+        const res = await fetch(API_BASE + path, { method: 'GET', signal: controller.signal });
+        let json = null;
+        try { json = await res.json(); } catch (_) { /* a gateway error page, not our API */ }
+        if (res.ok && json) return json;
+        const err = new Error((json && json.error) || 'Request failed');
+        err.permanent = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
+        throw err;
+      } catch (err) {
+        if (err.permanent || !stillWanted() || Date.now() + wait >= deadline) throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (!stillWanted()) throw new Error('superseded');
+      wait = Math.min(wait + 1000, 5000);
+    }
+  }
+
   // Marketing attribution sent with every booking, hold and lead: ad click ids
   // (gclid/gbraid/wbraid/fbclid), UTM tags and the referring site from this visitor's
   // first and last tagged visits in the past 90 days, on any page of the site. The
@@ -555,13 +587,28 @@
       this.dateError.textContent = '';
       ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach((d) => this.dayGrid.appendChild(el('div', { class: 'wbw-day-head' }, [d])));
 
+      // Only the latest month asked for may paint, now that a request can wait out an outage.
+      const token = (this.loadToken = (this.loadToken || 0) + 1);
+      const status = el('div', { class: 'wbw-calendar-status', role: 'status' }, ['Checking availability…']);
+      this.dayGrid.appendChild(status);
+      const hintTimer = setTimeout(() => { status.textContent = 'Still checking. This can take up to a minute, and the calendar will appear by itself.'; }, 3500);
       let data;
       try {
-        data = await api('GET', `/api/availability?sessionType=${this.state.slug}&month=${y}-${m}`);
+        data = await fetchAvailabilityPatiently(this.state.slug, y, Number(m), () => this.loadToken === token && !this.overlay.hidden);
       } catch (err) {
-        this.dateError.textContent = `Couldn't load availability: ${err.message}`;
+        clearTimeout(hintTimer);
+        if (this.loadToken !== token || this.overlay.hidden) return;
+        status.textContent = "We couldn't load the calendar. This is usually a brief hiccup on our end, not your connection. ";
+        status.append(
+          el('button', { type: 'button', class: 'wbw-btn wbw-calendar-retry', onclick: () => this.loadMonth() }, ['Try again']),
+          el('div', {}, ['Still stuck? Call or text 808-298-5188 and we will book you by hand.'])
+        );
+        this.trackStep('booking_calendar_error');
         return;
       }
+      clearTimeout(hintTimer);
+      if (this.loadToken !== token) return;
+      status.remove();
       if (data.bookingMode === 'manual') {
         this.dateError.textContent = data.message;
         return;
