@@ -438,7 +438,12 @@
       this.quoteBox = el('div', { class: 'wbw-quote' });
       this.detailsError = el('div', { class: 'wbw-error' });
 
+      // Shown when a link opened straight on this step: what was chosen, and the way back.
+      this.detailsSummary = el('div', { class: 'wbw-summary', hidden: 'hidden' });
+      this.changeTimeLink = el('button', { type: 'button', class: 'wbw-flex-hint', hidden: 'hidden', onclick: () => this.showStep('date') }, ['Change the date or time']);
       step.append(
+        this.detailsSummary,
+        this.changeTimeLink,
         partyField,
         el('div', { class: 'wbw-field' }, [el('label', {}, ['Add-ons']), addonsWrap]),
         el('div', { class: 'wbw-field' }, [el('label', {}, ['Name']), this.nameInput]),
@@ -514,7 +519,7 @@
       const requestedMonth = requestedDate ? new Date(`${requestedDate}T12:00:00`) : new Date();
       this.state = {
         slug, name, month: requestedMonth, selectedDate: null, selectedSlot: null,
-        preselect: requestedDate ? { date: requestedDate, startTime: preselect.startTime || null } : null,
+        preselect: requestedDate ? { date: requestedDate, startTime: preselect.startTime || null, toDetails: preselect.toDetails === true } : null,
         bookingId: null, bookingReference: null, clientSecret: null,
         purchased: false, abandonTracked: false,
       };
@@ -648,8 +653,11 @@
         const day = data.days.find((candidate) => candidate.date === requested.date);
         const dayButton = Array.from(this.dayGrid.querySelectorAll('.wbw-day')).find((button) => button.getAttribute('data-date') === requested.date);
         const slot = day?.slots?.find((candidate) => !requested.startTime || candidate.startTime === requested.startTime);
-        if (day && dayButton && slot) this.selectDate(day, { target: dayButton }, slot.startTime);
-        else this.dateError.textContent = 'That opening was just filled. Please choose another available date and time.';
+        if (day && dayButton && slot) {
+          this.selectDate(day, { target: dayButton }, slot.startTime);
+          // The time was already chosen in the person's AI assistant, so go straight on.
+          if (requested.toDetails && requested.startTime) this.goToDetails({ arrived: true });
+        } else this.dateError.textContent = 'That opening was just filled. Please choose another available date and time.';
       }
     }
 
@@ -690,9 +698,14 @@
       });
     }
 
-    goToDetails() {
-      this.trackStep('booking_continue_click');
-      this.journeyStep('continue_click');
+    // arrived: a booking link chose the time, so nobody pressed Continue. The funnel report
+    // reads the steps in order, so the step is still sent there, marked as not a click.
+    goToDetails({ arrived = false } = {}) {
+      this.trackStep(arrived ? 'booking_details_direct' : 'booking_continue_click');
+      this.journeyStep('continue_click', arrived ? { detail: 'arrived_on_details' } : undefined);
+      this.changeTimeLink.hidden = !arrived;
+      this.detailsSummary.hidden = !arrived;
+      if (arrived) this.detailsSummary.replaceChildren(...this.summaryNodes(null));
       if (!this.state.selectedDate || !this.state.selectedSlot) {
         this.dateError.textContent = 'Please pick a date and time first.';
         this.trackStep('booking_form_blocked', { reason: 'no_date_time' }, 'blocked:no_date_time');
@@ -1176,7 +1189,7 @@
         widget.open(
           target.getAttribute('data-book-session'),
           target.getAttribute('data-session-name') || 'Your Session',
-          { date, startTime: startTime && /^\d{2}:\d{2}$/.test(startTime) ? startTime : null, partySize: deepLink.get('partySize') }
+          { date, startTime: startTime && /^\d{2}:\d{2}$/.test(startTime) ? startTime : null, partySize: deepLink.get('partySize'), toDetails: deepLink.get('step') === 'details' }
         );
       } else if (target) target.click();
     }
