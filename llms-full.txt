@@ -14,6 +14,7 @@ Parent studio: https://waileaphoto.com/
 - Online gallery delivery within 24-48 hours.
 - Listed price includes up to five people; additional-person pricing appears in the live booking calendar.
 - Current starting price is $299. The live calendar is the authoritative source for availability and checkout pricing.
+- Open dates, start times and exact prices are listed on a plain page at https://mauiminisession.com/open-dates, with a booking link for each time. AI assistants can also use the read-only MCP server https://book.waileaphoto.com/mcp.
 
 ## Session choices
 ### Morning Mini Session

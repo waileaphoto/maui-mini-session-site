@@ -13,6 +13,18 @@
   to = "/"
   status = 301
 
+# Open dates and exact prices as plain pages, written by the booking engine so people and
+# AI assistants that cannot run the calendar still see real openings.
+[[redirects]]
+  from = "/open-dates"
+  to = "https://book.waileaphoto.com/open-dates/maui-mini-session"
+  status = 200
+
+[[redirects]]
+  from = "/open-dates/:session"
+  to = "https://book.waileaphoto.com/open-dates/maui-mini-session/:session"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]
