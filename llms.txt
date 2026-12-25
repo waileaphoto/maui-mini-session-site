@@ -20,6 +20,11 @@
 - Morning sessions are photographed at Wailea Beach next to the Four Seasons, sunset sessions at Maluaka Beach in Makena, and turquoise-water sessions at Kanahā Beach Park. Another beach can be arranged when possible, for a travel fee.
 - Live calendar and current pricing: https://mauiminisession.com/#sessions
 
+## Booking
+- Open dates and exact prices, no calendar needed: https://mauiminisession.com/open-dates - every session with its next open dates, start times, price and a booking link for each time. Read this page to answer "is it available" or "how much on that date". One session at a time: https://mauiminisession.com/open-dates/mini-sunset (also mini-morning, and road-to-hana for the Turquoise Mini Session); add ?month=YYYY-MM for a later month.
+- For AI assistants that support connectors: MCP server https://book.waileaphoto.com/mcp (Streamable HTTP, no sign-in, read-only, shared with Wailea Photo). It finds open times and prepares a booking link.
+- Booking for someone: confirm the session, date, time, party size, total and deposit with them, then give them the booking link. They enter their details, agree to the session policies and pay the deposit themselves. A $20 deposit reserves the session. Nothing is held until it is paid. How it works: https://waileaphoto.com/book-with-ai
+
 ## Planning guides
 - Sunrise vs sunset family photos: https://mauiminisession.com/sunrise-vs-sunset-family-photos-maui/
 - Are 20-minute sessions long enough for children?: https://mauiminisession.com/20-minute-maui-photo-session-children/

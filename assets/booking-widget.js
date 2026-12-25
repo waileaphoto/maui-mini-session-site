@@ -524,6 +524,9 @@
         this.addonRows[addon.slug].hidden = !applies;
         this.addonInputs[addon.slug].checked = false;
       });
+      // A booking link made for a party arrives with its size.
+      const wantedParty = Number(preselect?.partySize);
+      if (Number.isInteger(wantedParty) && wantedParty >= 1 && wantedParty <= Number(this.partySizeInput.max)) this.partySizeInput.value = String(wantedParty);
       this.textConfirmCheckbox.checked = false;
       this.specialRequestsInput.value = '';
       this.floristContactCheckbox.checked = false;
@@ -994,7 +997,7 @@
         el('p', {}, [`Booking reference: ${this.state.bookingReference}`]),
         el('p', {}, [`${this.state.name} — ${this.state.selectedDate} at ${fmtTime12(this.state.selectedSlot.startTime)} (Hawaii time).`]),
         el('p', { class: 'wbw-quote-note' }, [`Payment status: ${paymentIntent.status}. A confirmation email is on its way once it's fully processed.`]),
-        el('a', { class: 'wbw-btn', href: `${API_BASE}/api/bookings/${this.state.bookingId}/ics`, target: '_blank', style: 'display:block;margin-top:16px;text-decoration:none;' }, ['Add to Calendar']),
+        el('a', { class: 'wbw-btn', href: `${API_BASE}/api/bookings/${this.state.bookingId}/ics?ref=${encodeURIComponent(this.state.bookingReference || "")}`, target: '_blank', style: 'display:block;margin-top:16px;text-decoration:none;' }, ['Add to Calendar']),
         el('button', { class: 'wbw-btn wbw-btn-secondary', style: 'margin-top:10px;', onclick: () => this.close() }, ['Done'])
       );
       this.showStep('success');
@@ -1161,10 +1164,21 @@
     // (maui-family-photographer.html etc.) — e.g. pricing.html?openBooking=babymoon
     // opens straight into that session's live calendar instead of making the visitor
     // scroll and pick a card first.
-    const openSlug = new URLSearchParams(window.location.search).get('openBooking');
+    // Optional &date=YYYY-MM-DD&startTime=HH:MM&partySize=N (e.g. from the open-dates page
+    // or someone's AI assistant) opens on that exact time, as on waileaphoto.com.
+    const deepLink = new URLSearchParams(window.location.search);
+    const openSlug = deepLink.get('openBooking');
     if (openSlug) {
       const target = document.querySelector(`[data-book-session="${CSS.escape(openSlug)}"]`);
-      if (target) target.click();
+      const date = deepLink.get('date');
+      const startTime = deepLink.get('startTime');
+      if (target && date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        widget.open(
+          target.getAttribute('data-book-session'),
+          target.getAttribute('data-session-name') || 'Your Session',
+          { date, startTime: startTime && /^\d{2}:\d{2}$/.test(startTime) ? startTime : null, partySize: deepLink.get('partySize') }
+        );
+      } else if (target) target.click();
     }
   });
 })();
