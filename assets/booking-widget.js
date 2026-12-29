@@ -37,6 +37,11 @@
     "Staying in Kaanapali, Lahaina, or Kapalua? Plan to leave about 2 hours early.",
   ];
 
+  // Its own required tick (Dec 28, 2026, Laurence), as on waileaphoto.com: clients agree to
+  // speak up about wind before the session, because there are no refunds once it begins.
+  // The text and time are stored with the booking.
+  const WIND_POLICY_TEXT = 'I understand that if the wind conditions are not acceptable to me, I must let the photographer know before the session begins. Once the session begins, there are no refunds, during the session or after it has been completed.';
+
   // The deposit shown comes from the booking engine's quote (Dec 21, 2026). This table was
   // stale: the form said "Due Today: $10.00" while the engine charged $20. It is now only
   // the fallback for the moment before a quote arrives, and matches the engine.
@@ -429,6 +434,7 @@
 
       this.policyBox = el('div', { class: 'wbw-policy-box' }, POLICY_LINES.map((t) => el('p', {}, [t])));
       this.policyCheckbox = el('input', { type: 'checkbox' });
+      this.windPolicyCheckbox = el('input', { type: 'checkbox' });
       this.textConfirmCheckbox = el('input', { type: 'checkbox' });
       this.textConfirmRow = el('label', { class: 'wbw-policy-agree' }, [
         this.textConfirmCheckbox,
@@ -468,6 +474,7 @@
           // One tick instead of two, as on waileaphoto.com. The text-reply commitment is
           // still stated in full and still recorded as acknowledged.
           this.policyRow = el('label', { class: 'wbw-policy-agree' }, [this.policyCheckbox, ' I agree to the session policies above. One of our team will be assigned to you, and your photographer will text you to confirm in case of any last-minute changes. Please have your phone charged and respond to their text — otherwise the photographer will assume you are a no-show.']),
+          this.windPolicyRow = el('label', { class: 'wbw-policy-agree' }, [this.windPolicyCheckbox, ' ' + WIND_POLICY_TEXT]),
         ]),
         this.detailsError,
         el('div', { style: 'display:flex;gap:10px;' }, [
@@ -533,6 +540,7 @@
       const wantedParty = Number(preselect?.partySize);
       if (Number.isInteger(wantedParty) && wantedParty >= 1 && wantedParty <= Number(this.partySizeInput.max)) this.partySizeInput.value = String(wantedParty);
       this.textConfirmCheckbox.checked = false;
+      this.windPolicyCheckbox.checked = false;
       this.specialRequestsInput.value = '';
       this.floristContactCheckbox.checked = false;
       this.titleEl.textContent = name;
@@ -898,9 +906,20 @@
         return;
       }
       if (!this.policyCheckbox.checked) {
-        this.detailsError.textContent = 'Please agree to the session policies to continue.';
+        // Both missing: say so once, rather than stopping the same person twice.
+        const both = !this.windPolicyCheckbox.checked;
+        this.detailsError.textContent = both
+          ? 'Please tick both boxes above to continue: one for the session policies, one for wind and refunds.'
+          : 'Please agree to the session policies to continue.';
+        if (both) flag(this.windPolicyRow);
         this.trackStep('booking_form_blocked', { reason: 'policies' }, 'blocked:policies');
         flag(this.policyRow);
+        return;
+      }
+      if (!this.windPolicyCheckbox.checked) {
+        this.detailsError.textContent = 'Please tick the wind and refund box to continue.';
+        this.trackStep('booking_form_blocked', { reason: 'wind_policy' }, 'blocked:wind_policy');
+        flag(this.windPolicyRow);
         return;
       }
       const btn = event?.target;
@@ -917,6 +936,8 @@
           questionnaire: {
             agreedToPolicies: this.policyCheckbox.checked,
             acknowledgedTextConfirmation: this.policyCheckbox.checked,
+            agreedToWindPolicy: this.windPolicyCheckbox.checked,
+            windPolicyText: WIND_POLICY_TEXT,
             hearAboutUs: this.hearAboutInput.value || undefined,
             celebrating: this.celebratingInput.value || undefined,
             specialRequests: this.specialRequestsInput.value || undefined,
