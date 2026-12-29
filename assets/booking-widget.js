@@ -433,7 +433,7 @@
       this.specialRequestsInput = el('textarea', {
         id: 'wbw-special-requests',
         name: 'special-requests',
-        rows: '3',
+        rows: '4',
         maxlength: String(SPECIAL_REQUESTS_MAX),
         autocomplete: 'off',
         'aria-describedby': 'wbw-special-requests-count',
