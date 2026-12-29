@@ -42,6 +42,10 @@
   // The text and time are stored with the booking.
   const WIND_POLICY_TEXT = 'I understand that if the wind conditions are not acceptable to me, I must let the photographer know before the session begins. Once the session begins, there are no refunds, during the session or after it has been completed.';
 
+  // Clients can leave one short request (Dec 28, 2026, Laurence). The booking engine holds
+  // the same limit (SPECIAL_REQUESTS_MAX_LENGTH in src/routes/bookings.js).
+  const SPECIAL_REQUESTS_MAX = 150;
+
   // The deposit shown comes from the booking engine's quote (Dec 21, 2026). This table was
   // stale: the form said "Due Today: $10.00" while the engine charged $20. It is now only
   // the fallback for the moment before a quote arrives, and matches the engine.
@@ -425,11 +429,19 @@
         ...HEAR_ABOUT_OPTIONS.map((o) => el('option', { value: o }, [o])),
       ]);
       this.celebratingInput = el('input', { type: 'text', placeholder: 'Anniversary, Honeymoon, Maternity, Graduation… (optional)' });
+      // Optional note with a visible count, so nobody is cut off without knowing why.
       this.specialRequestsInput = el('textarea', {
+        id: 'wbw-special-requests',
+        name: 'special-requests',
         rows: '3',
-        maxlength: '2000',
-        placeholder: 'Anything you would like us to know before your session (optional)',
+        maxlength: String(SPECIAL_REQUESTS_MAX),
+        autocomplete: 'off',
+        'aria-describedby': 'wbw-special-requests-count',
+        placeholder: 'Anything you would like us to know before your session',
+        oninput: () => this.updateSpecialRequestsCount(),
       });
+      this.specialRequestsCount = el('div', { id: 'wbw-special-requests-count', style: 'font-size:12px;line-height:1;color:#666;text-align:right;' }, []);
+      this.updateSpecialRequestsCount();
       this.floristContactCheckbox = el('input', { type: 'checkbox' });
 
       this.policyBox = el('div', { class: 'wbw-policy-box' }, POLICY_LINES.map((t) => el('p', {}, [t])));
@@ -463,7 +475,11 @@
         // waileaphoto.com: it was a required field blocking Continue, and the visit
         // source is already captured automatically.
         el('div', { class: 'wbw-field' }, [el('label', {}, ['What are you celebrating?']), this.celebratingInput]),
-        el('div', { class: 'wbw-field' }, [el('label', {}, ['NOTES / SPECIAL REQUESTS']), this.specialRequestsInput]),
+        el('div', { class: 'wbw-field' }, [
+          el('label', { for: 'wbw-special-requests' }, ['Notes or special requests (optional)']),
+          this.specialRequestsInput,
+          this.specialRequestsCount,
+        ]),
         el('label', { class: 'wbw-policy-agree' }, [
           this.floristContactCheckbox,
           ' Have Mya our florist contact you for flowers? (48 hr min lead time required)',
@@ -483,6 +499,12 @@
         ])
       );
       return step;
+    }
+
+    updateSpecialRequestsCount() {
+      const used = this.specialRequestsInput.value.length;
+      this.specialRequestsCount.textContent = `${used} / ${SPECIAL_REQUESTS_MAX}`;
+      this.specialRequestsCount.style.fontWeight = used >= SPECIAL_REQUESTS_MAX ? '700' : '400';
     }
 
     buildPaymentStep() {
@@ -542,6 +564,7 @@
       this.textConfirmCheckbox.checked = false;
       this.windPolicyCheckbox.checked = false;
       this.specialRequestsInput.value = '';
+      this.updateSpecialRequestsCount();
       this.floristContactCheckbox.checked = false;
       this.titleEl.textContent = name;
       this.showStep('date');
@@ -940,7 +963,8 @@
             windPolicyText: WIND_POLICY_TEXT,
             hearAboutUs: this.hearAboutInput.value || undefined,
             celebrating: this.celebratingInput.value || undefined,
-            specialRequests: this.specialRequestsInput.value || undefined,
+            // Always sent, even empty: someone who goes back and clears it means to clear it.
+            specialRequests: this.specialRequestsInput.value.trim(),
             floristContactRequested: this.floristContactCheckbox.checked,
           },
           attribution: captureAttribution() || undefined,
