@@ -194,7 +194,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/site.css?v=20261105-closing">
+<link rel="stylesheet" href="assets/site.css?v=20270101-times">
 <link rel="stylesheet" href="assets/booking-widget.css?v=20261222-retry">
 <script src="/assets/visit-source.js?v=20261130"></script>
 </head>
@@ -209,7 +209,7 @@
     <a href="#experience">The experience</a>
     <a href="#questions">Questions</a>
     <a href="our-photographers/">Our photographers</a>
-    <a class="header-book" href="#sessions">See times <span aria-hidden="true">&rarr;</span></a>
+    <a class="header-book" href="/open-dates" data-open-times>See times <span aria-hidden="true">&rarr;</span></a>
   </nav>
 </header>
 
@@ -415,7 +415,18 @@
   <div class="footer-legal">&copy; <span id="year"></span> Maui Mini Session</div>
 </footer>
 
-<a class="mobile-book" href="#sessions">See live times <span aria-hidden="true">&rarr;</span></a>
+<a class="mobile-book" href="/open-dates" data-open-times>See live times <span aria-hidden="true">&rarr;</span></a>
+
+<!-- Opened by "See times" / "See live times": pick a session, then its live calendar opens. -->
+<dialog class="times-dialog" id="times-dialog" aria-labelledby="times-title">
+  <button class="times-close" type="button" aria-label="Close">&times;</button>
+  <p class="eyebrow">Live availability</p>
+  <h2 id="times-title">Choose your light</h2>
+  <button class="times-option" type="button" data-book-session="mini-morning" data-session-name="Morning Mini Session"><strong>Morning</strong><span>Wailea Beach</span><i aria-hidden="true">&rarr;</i></button>
+  <button class="times-option" type="button" data-book-session="mini-sunset" data-session-name="Sunset Mini Session"><strong>Sunset</strong><span>Maluaka Beach, Makena</span><i aria-hidden="true">&rarr;</i></button>
+  <button class="times-option" type="button" data-book-session="road-to-hana" data-session-name="Turquoise Mini Session"><strong>Turquoise</strong><span>Kanahā Beach Park, weekday mornings</span><i aria-hidden="true">&rarr;</i></button>
+  <p class="times-list">Prefer a list? <a href="/open-dates">See every open date and price</a></p>
+</dialog>
 
 <script>
 window.WBW_CONFIG = {
@@ -423,6 +434,27 @@ apiBase: 'https://book.waileaphoto.com',
 stripePublishableKey: 'pk_live_51N35QgELtvKYuvgHsYqD3hfJAAAE0CB7WgEh8nhYt1AgzceJDpAV82RzYMm09P1l96kOjtRf52hYykmwanv10yBZ00PBeaLUg5',
 };
 document.getElementById('year') && (document.getElementById('year').textContent = new Date().getFullYear());
+</script>
+<script>
+// Without JavaScript or <dialog> support the links fall through to the open-dates page.
+(function () {
+  var dialog = document.getElementById('times-dialog');
+  if (!dialog || !dialog.showModal) return;
+  document.querySelectorAll('[data-open-times]').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      if (!dialog.open) dialog.showModal();
+    });
+  });
+  dialog.querySelector('.times-close').addEventListener('click', function () { dialog.close(); });
+  // Capture phase: close first, because a modal dialog would sit above the calendar.
+  dialog.addEventListener('click', function (e) {
+    var box = dialog.getBoundingClientRect();
+    var outside = e.target === dialog && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
+    if (outside || e.target.closest('[data-book-session]')) dialog.close();
+  }, true);
+})();
 </script>
 <script src="assets/booking-widget.js?v=20261228-wind"></script>
 <script src="assets/session-tile-slider.js?v=20260902-editorial-redesign"></script>
